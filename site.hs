@@ -1,13 +1,20 @@
 {-# LANGUAGE FlexibleContexts #-}
+{-# LANGUAGE GeneralizedNewtypeDeriving #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE TupleSections #-}
 
 module Main (main) where
 
 import Control.Monad
+import Data.Binary (Binary)
+import qualified Data.ByteString as BS
+import qualified Data.ByteString.Lazy as BL
 import Data.List (isPrefixOf)
 import qualified Data.Map as M
 import qualified Data.Text as T
 import Hakyll
+import Network.Mime (MimeMap, defaultMimeMap, defaultMimeType, mimeByExt)
+import qualified Network.Wai.Application.Static as Static
 import Skylighting (Syntax, parseSyntaxDefinition)
 import System.Directory (copyFile, removeFile)
 import System.Exit (ExitCode (..))
@@ -17,6 +24,7 @@ import System.Process (readProcessWithExitCode)
 import Text.Pandoc
 import Text.Pandoc.Shared (stringify)
 import Text.Pandoc.Walk
+import qualified WaiAppStatic.Types as Static
 
 postCtx :: Context String
 postCtx =
@@ -133,6 +141,30 @@ main = do
       route $ setExtension "html"
       compile $ do
         (title, body) <- futCompiler futhark_syntax
+        ctx <- contentContext title
+        loadAndApplyTemplate "templates/default.html" ctx body
+          >>= relativizeUrls
+
+    -- WebGPU examples
+    match "examples/webgpu/*.js" static
+    -- Each program is compiled once with 'futhark webgpu', and the
+    -- resulting files are then routed individually as separate versions.
+    match "examples/webgpu/*.fut" $
+      version "webgpu" $
+        compile webgpuCompiler
+    forM_ webgpuOutputs $ \ext ->
+      match "examples/webgpu/*.fut" $ version ext $ do
+        route $ customRoute $ \ident ->
+          "examples/webgpu/build" </> takeBaseName (toFilePath ident) <.> ext
+        compile $ do
+          ident <- setVersion (Just "webgpu") <$> getUnderlying
+          WebGPUOutputs outs <- loadBody ident
+          maybe (fail $ "futhark webgpu did not produce " ++ ext) makeItem $
+            BL.fromStrict <$> M.lookup ext outs
+    match "examples/webgpu/*.html" $ do
+      route $ setExtension "html"
+      compile $ do
+        (title, body) <- pandocFutCompiler futhark_syntax
         ctx <- contentContext title
         loadAndApplyTemplate "templates/default.html" ctx body
           >>= relativizeUrls
@@ -304,19 +336,45 @@ tikzCompiler = do
     runProc "pdf2svg" [pdfFile, svgFile]
 
     readFile svgFile
-  where
-    runProc cmd args = do
-      (ec, out, err) <- readProcessWithExitCode cmd args ""
-      case ec of
-        ExitSuccess -> pure ()
-        ExitFailure _ ->
-          error . unlines $
-            [ "Command failed: " ++ unwords (cmd : args),
-              "stdout:",
-              out,
-              "stderr:",
-              err
-            ]
+
+-- | Run a process, failing with its output if it does not succeed.
+runProc :: String -> [String] -> IO ()
+runProc cmd args = do
+  (ec, out, err) <- readProcessWithExitCode cmd args ""
+  case ec of
+    ExitSuccess -> pure ()
+    ExitFailure _ ->
+      error . unlines $
+        [ "Command failed: " ++ unwords (cmd : args),
+          "stdout:",
+          out,
+          "stderr:",
+          err
+        ]
+
+-- | The files produced by 'webgpuCompiler', keyed by extension.
+newtype WebGPUOutputs = WebGPUOutputs (M.Map String BS.ByteString)
+  deriving (Binary)
+
+-- | Never written itself; only the individual files are.
+instance Writable WebGPUOutputs where
+  write _ _ = pure ()
+
+-- | The extensions of the files we serve from a 'futhark webgpu' compilation.
+-- We skip the generated @.c@ code because it is neither interesting nor
+-- necessary.
+webgpuOutputs :: [String]
+webgpuOutputs = ["class.js", "mjs", "wasm"]
+
+-- | Compile a .fut program with @futhark webgpu --library@.
+webgpuCompiler :: Compiler (Item WebGPUOutputs)
+webgpuCompiler = do
+  source <- getResourceFilePath
+  makeItem <=< unsafeCompiler . withSystemTempDirectory "webgpu" $ \tmpdir -> do
+    let out = tmpdir </> takeBaseName source
+    runProc "futhark" ["webgpu", "--library", "-o", out, source]
+    WebGPUOutputs . M.fromList
+      <$> mapM (\ext -> (ext,) <$> BS.readFile (out <.> ext)) webgpuOutputs
 
 --------------------------------------------------------------------------------
 config :: Configuration
@@ -324,8 +382,22 @@ config =
   defaultConfiguration
     { deployCommand =
         "rsync --chmod=Do+rx,Fo+r --checksum -ave 'ssh -p 22' \
-        \_site/* --exclude pub futhark@futhark-lang.org:/var/www/htdocs/futhark-lang.org"
+        \_site/* --exclude pub futhark@futhark-lang.org:/var/www/htdocs/futhark-lang.org",
+      -- Some nonsense to get the right MIME type for the .mjs files, which the
+      -- Hakyll webserver doesn't otherwise know about.
+      previewSettings = \path ->
+        let settings = previewSettings defaultConfiguration path
+         in settings
+              { Static.ssGetMimeType =
+                  return
+                    . mimeByExt mimeMap defaultMimeType
+                    . Static.fromPiece
+                    . Static.fileName
+              }
     }
+  where
+    mimeMap :: MimeMap
+    mimeMap = M.insert "mjs" "text/javascript" defaultMimeMap
 
 feedConfiguration :: FeedConfiguration
 feedConfiguration =

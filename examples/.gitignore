@@ -1,7 +1,10 @@
 *
 !*-img
 !*.fut
+!*.js
+!*.html
 !.gitignore
 !*.png
 !*.gif
 !Makefile
+!webgpu/

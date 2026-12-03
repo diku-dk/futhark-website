@@ -118,6 +118,14 @@ common cases.
 
 - [Plotting a histogram](examples/plot-histogram.html)
 
+# WebGPU
+
+The following examples run Futhark in the browser via the `webgpu` backend.
+Browser support for WebGPU remains spotty, and may not be enabled.
+
+- [Mandelbrot fractal](examples/webgpu/mandelbrot.html)
+- [N-body clustering](examples/webgpu/nbody.html)
+
 # Examples from Dex
 
 The following examples are ported from

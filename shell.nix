@@ -2,6 +2,7 @@
    pkgs.stdenv.mkDerivation {
      name = "futhark-website";
      buildInputs = [
+       pkgs.emscripten
        pkgs.cacert
        pkgs.curl
        pkgs.file

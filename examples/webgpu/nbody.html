@@ -1,0 +1,27 @@
+<span class="sourcelink">Source files:
+  <a href="./nbody.fut" title="nbody.fut">nbody.fut</a>,
+  <a href="./nbody.js" title="nbody.js">nbody.js</a>
+</span>
+
+<h1 id="nbody"><a href="#nbody">N-body simulation with WebGPU</a></h1>
+
+Drag and scroll with the mouse. On a phone, attach a mouse to your phone, then
+follow previous instructions.
+
+This uses the brute-force quadratic-time algorithm, so it will be quite slow for
+higher values of N.
+
+<form id="config">
+  <label>N: <input id="num-bodies" type="number" min="1" step="1" value="1000"></label>
+  <button type="submit">Restart</button>
+  <label>Time step: <input id="time-step" type="range" min="0" max="10" step="0.1" value="1"></label>
+  <output id="time-step-value" for="time-step">1.0</output>
+</form>
+
+<canvas id="canvas" width="800" height="600"></canvas>
+
+<h2>Messages</h2>
+
+<div id="log"></div>
+
+<script type="module" src="./nbody.js"></script>

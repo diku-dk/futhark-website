@@ -32,6 +32,13 @@ jobs:
         sudo apt-get update
         sudo apt-get install -y gnuplot imagemagick ffmpeg pdf2svg texlive-full
 
+    # Needed for 'futhark webgpu', which uses the emdawnwebgpu port
+    # (requires Emscripten >= 4.0.10).
+    - uses: mymindstorm/setup-emsdk@v14
+      with:
+        version: 6.0.9
+        actions-cache-folder: 'emsdk-cache'
+
     - uses: diku-dk/install-futhark@v1.1.0
       with:
         version: 'nightly'
